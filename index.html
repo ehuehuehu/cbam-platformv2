@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>CBAM Uyumluluk Platformu — Karbon Sınır Düzenleme Mekanizması</title>
+<meta name="description" content="AB CBAM kapsamında CN kodu kontrolü, karbon emisyon hesaplaması ve PDF raporlama platformu"/>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230c0c14'/><text x='50' y='68' font-size='52' text-anchor='middle' fill='%23f87171' font-family='sans-serif' font-weight='bold'>C</text></svg>"/>
+<style>body{margin:0;background:#06060a}</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.4/babel.min.js"></script>
+<script type="text/babel">
+const { useState, useMemo, useCallback, useEffect, useRef } = React;
+
+/* ═══════════════════════════════════════════
+   CBAM DATABASE
+   ═══════════════════════════════════════════ */
+const DB=[
+// ÇIMENTO
+{cn:"2507 00 80",s:"Çimento",c:"Diğer kaolin killeri",d:0.23,i:0.08,m:["Klinker üretimi","Öğütme"]},
+{cn:"2523 10 00",s:"Çimento",c:"Çimento klinkeri",d:0.83,i:0.04,m:["Klinker üretimi"]},
+{cn:"2523 21 00",s:"Çimento",c:"Beyaz Portland çimentosu",d:1.16,i:0.10,m:["Klinker üretimi","Öğütme"]},
+{cn:"2523 29 00",s:"Çimento",c:"Diğer Portland çimentosu",d:0.81,i:0.06,m:["Klinker üretimi","Öğütme"]},
+{cn:"2523 30 00",s:"Çimento",c:"Alüminli çimento",d:1.75,i:0.15,m:["Klinker üretimi"]},
+{cn:"2523 90 00",s:"Çimento",c:"Diğer hidrolik çimentolar",d:0.59,i:0.04,m:["Klinker üretimi"]},
+// ELEKTRİK
+{cn:"2716 00 00",s:"Elektrik",c:"Elektrik enerjisi",d:0.45,i:0.0,m:["Elektrik üretimi"]},
+// GÜBRE
+{cn:"2808 00 00",s:"Gübre",c:"Nitrik asit; sülfonitrik asitler",d:2.56,i:0.05,m:["Nitrik asit üretimi"]},
+{cn:"2814 10 00",s:"Gübre",c:"Susuz amonyak",d:2.68,i:0.14,m:["Haber-Bosch sentezi"]},
+{cn:"2814 20 00",s:"Gübre",c:"Sulu çözelti amonyak",d:2.68,i:0.14,m:["Haber-Bosch sentezi"]},
+{cn:"2834 10 00",s:"Gübre",c:"Nitritler",d:1.20,i:0.06,m:["Nitrit üretimi"]},
+{cn:"2834 21 00",s:"Gübre",c:"Potasyum nitrat",d:1.50,i:0.08,m:["Nitrat üretimi"]},
+{cn:"2834 29",s:"Gübre",c:"Diğer nitratlar",d:1.50,i:0.08,m:["Nitrat üretimi"]},
+{cn:"3102 10",s:"Gübre",c:"Üre",d:2.76,i:0.16,m:["Üre sentezi"]},
+{cn:"3102 21 00",s:"Gübre",c:"Amonyum sülfat",d:3.80,i:0.20,m:["Amonyum sülfat üretimi"]},
+{cn:"3102 30",s:"Gübre",c:"Amonyum nitrat",d:5.18,i:0.28,m:["Amonyum nitrat üretimi"]},
+{cn:"3102 40",s:"Gübre",c:"Amonyum nitrat karışımları",d:3.40,i:0.18,m:["Karışım üretimi"]},
+{cn:"3102 50 00",s:"Gübre",c:"Sodyum nitrat",d:2.80,i:0.15,m:["Sodyum nitrat üretimi"]},
+{cn:"3102 60 00",s:"Gübre",c:"Kalsiyum nitrat çift tuzları",d:3.20,i:0.17,m:["Kalsiyum nitrat üretimi"]},
+{cn:"3102 80 00",s:"Gübre",c:"Üre ve amonyum nitrat karışımları",d:3.90,i:0.21,m:["UAN üretimi"]},
+{cn:"3102 90",s:"Gübre",c:"Diğer azotlu gübreler",d:3.60,i:0.20,m:["Gübre üretimi"]},
+{cn:"3105 10 00",s:"Gübre",c:"Tablet/paket gübreler",d:3.00,i:0.16,m:["Gübre paketleme"]},
+{cn:"3105 20",s:"Gübre",c:"NP veya NPK gübreler",d:2.80,i:0.15,m:["Kompleks gübre üretimi"]},
+{cn:"3105 30 00",s:"Gübre",c:"Diamonyum hidrojen ortofosfat",d:2.90,i:0.16,m:["DAP üretimi"]},
+{cn:"3105 40 00",s:"Gübre",c:"Amonyum dihidrojen ortofosfat",d:2.85,i:0.15,m:["MAP üretimi"]},
+{cn:"3105 51 00",s:"Gübre",c:"Nitrat ve fosfat içeren gübreler",d:3.10,i:0.17,m:["NP gübre üretimi"]},
+{cn:"3105 59 00",s:"Gübre",c:"Diğer NP gübreler",d:3.10,i:0.17,m:["NP gübre üretimi"]},
+{cn:"3105 60 00",s:"Gübre",c:"P ve K içeren gübreler",d:1.80,i:0.10,m:["PK gübre üretimi"]},
+{cn:"3105 90",s:"Gübre",c:"Diğer kompleks gübreler",d:2.60,i:0.14,m:["Gübre üretimi"]},
+// HİDROJEN
+{cn:"2804 10 00",s:"Hidrojen",c:"Hidrojen",d:10.4,i:0.0,m:["Buhar metan reformasyonu","Elektroliz","Kısmi oksidasyon"]},
+// DEMİR VE ÇELİK - Cevherler
+{cn:"2601 11 00",s:"Demir ve Çelik",c:"Demir cevherleri (aglomere edilmemiş)",d:0.04,i:0.01,m:["Sinterleştirme","Peletleme"]},
+{cn:"2601 12 00",s:"Demir ve Çelik",c:"Demir cevherleri (aglomere edilmiş)",d:0.04,i:0.01,m:["Sinterleştirme"]},
+// DEMİR VE ÇELİK - HS 72
+{cn:"7201",s:"Demir ve Çelik",c:"Pik demir ve aynalı demir",d:1.60,i:0.12,m:["Yüksek fırın"]},
+{cn:"7202",s:"Demir ve Çelik",c:"Ferro-alaşımlar",d:1.80,i:0.15,m:["Elektrik ark fırını","Yüksek fırın"]},
+{cn:"7203",s:"Demir ve Çelik",c:"Demir sünger (DRI)",d:0.70,i:0.05,m:["Doğrudan indirgeme"]},
+{cn:"7204",s:"Demir ve Çelik",c:"Demir-çelik döküntü/hurda",d:0.04,i:0.01,m:["Hurda işleme"]},
+{cn:"7205",s:"Demir ve Çelik",c:"Pik demir/çelik granül ve tozları",d:1.60,i:0.12,m:["Granülasyon","Atomizasyon"]},
+{cn:"7206",s:"Demir ve Çelik",c:"Alaşımsız çelik ingotlar",d:1.80,i:0.14,m:["BOF","EAF"]},
+{cn:"7207",s:"Demir ve Çelik",c:"Yarı mamuller (kütük, slab)",d:1.85,i:0.14,m:["BOF","EAF","Sürekli döküm"]},
+{cn:"7208",s:"Demir ve Çelik",c:"Yassı hadde sıcak (>=600mm)",d:1.90,i:0.15,m:["BOF+Sıcak haddeleme","EAF+Sıcak haddeleme"]},
+{cn:"7209",s:"Demir ve Çelik",c:"Yassı hadde soğuk (>=600mm)",d:2.10,i:0.17,m:["BOF+Soğuk haddeleme","EAF+Soğuk haddeleme"]},
+{cn:"7210",s:"Demir ve Çelik",c:"Yassı hadde kaplanmış (>=600mm)",d:2.20,i:0.18,m:["BOF+Kaplama","EAF+Kaplama"]},
+{cn:"7211",s:"Demir ve Çelik",c:"Yassı hadde kaplanmamış (<600mm)",d:2.10,i:0.17,m:["BOF+Haddeleme","EAF+Haddeleme"]},
+{cn:"7212",s:"Demir ve Çelik",c:"Yassı hadde kaplanmış (<600mm)",d:2.25,i:0.18,m:["BOF+Kaplama","EAF+Kaplama"]},
+{cn:"7213",s:"Demir ve Çelik",c:"Sıcak hadde çubuklar (kangal)",d:1.90,i:0.15,m:["BOF+Haddeleme","EAF+Haddeleme"]},
+{cn:"7214",s:"Demir ve Çelik",c:"Çubuklar (dövme, sıcak hadde)",d:1.90,i:0.15,m:["BOF+Haddeleme","EAF+Haddeleme"]},
+{cn:"7215",s:"Demir ve Çelik",c:"Diğer çubuklar",d:2.00,i:0.16,m:["Soğuk çekme","Soğuk haddeleme"]},
+{cn:"7216",s:"Demir ve Çelik",c:"Profiller (L, T, U, H, I)",d:1.95,i:0.15,m:["BOF+Haddeleme","EAF+Haddeleme"]},
+{cn:"7217",s:"Demir ve Çelik",c:"Alaşımsız çelik teller",d:2.10,i:0.17,m:["Tel çekme"]},
+{cn:"7218",s:"Demir ve Çelik",c:"Paslanmaz çelik ingot/yarı mamul",d:2.80,i:0.22,m:["EAF+AOD","EAF+VOD"]},
+{cn:"7219",s:"Demir ve Çelik",c:"Paslanmaz çelik yassı (>=600mm)",d:3.00,i:0.24,m:["EAF+AOD","EAF+VOD"]},
+{cn:"7220",s:"Demir ve Çelik",c:"Paslanmaz çelik yassı (<600mm)",d:3.10,i:0.25,m:["EAF+AOD","EAF+VOD"]},
+{cn:"7221 00",s:"Demir ve Çelik",c:"Paslanmaz çelik sıcak hadde çubuk",d:3.00,i:0.24,m:["EAF+AOD"]},
+{cn:"7222",s:"Demir ve Çelik",c:"Paslanmaz çelik çubuk/profil",d:3.10,i:0.25,m:["EAF+AOD"]},
+{cn:"7223 00",s:"Demir ve Çelik",c:"Paslanmaz çelik teller",d:3.20,i:0.26,m:["EAF+AOD+Tel çekme"]},
+{cn:"7224",s:"Demir ve Çelik",c:"Alaşımlı çelik ingot/yarı mamul",d:2.50,i:0.20,m:["BOF","EAF"]},
+{cn:"7225",s:"Demir ve Çelik",c:"Alaşımlı çelik yassı (>=600mm)",d:2.60,i:0.21,m:["BOF+Haddeleme","EAF+Haddeleme"]},
+{cn:"7226",s:"Demir ve Çelik",c:"Alaşımlı çelik yassı (<600mm)",d:2.70,i:0.22,m:["BOF+Haddeleme","EAF+Haddeleme"]},
+{cn:"7227",s:"Demir ve Çelik",c:"Alaşımlı çelik sıcak hadde çubuk",d:2.60,i:0.21,m:["BOF+Haddeleme","EAF+Haddeleme"]},
+{cn:"7228",s:"Demir ve Çelik",c:"Alaşımlı çelik çubuk/profil",d:2.70,i:0.22,m:["BOF+Haddeleme","EAF+Haddeleme"]},
+{cn:"7229",s:"Demir ve Çelik",c:"Alaşımlı çelik teller",d:2.80,i:0.22,m:["Tel çekme"]},
+// DEMİR VE ÇELİK - HS 73
+{cn:"7301",s:"Demir ve Çelik",c:"Palplanşlar",d:2.00,i:0.16,m:["BOF+Haddeleme","EAF+Haddeleme"]},
+{cn:"7302",s:"Demir ve Çelik",c:"Demiryolu ray malzemeleri",d:1.95,i:0.15,m:["BOF+Haddeleme","EAF+Haddeleme"]},
+{cn:"7303 00",s:"Demir ve Çelik",c:"Dökme demir boru ve profiller",d:1.80,i:0.14,m:["Dökme demir üretimi"]},
+{cn:"7304",s:"Demir ve Çelik",c:"Dikişsiz borular",d:2.30,i:0.18,m:["BOF+Boru üretimi","EAF+Boru üretimi"]},
+{cn:"7305",s:"Demir ve Çelik",c:"Diğer borular (dış çap >406.4mm)",d:2.20,i:0.18,m:["Spiral kaynak","Boyuna kaynak"]},
+{cn:"7306",s:"Demir ve Çelik",c:"Kaynaklı borular ve profiller",d:2.20,i:0.18,m:["Boru üretimi"]},
+{cn:"7307",s:"Demir ve Çelik",c:"Boru bağlantı parçaları (dirsek, manşon, kaplin)",d:2.30,i:0.18,m:["Dövme","Döküm","Kaynak"]},
+{cn:"7308",s:"Demir ve Çelik",c:"Yapı malzemeleri (köprü, kule, çatı)",d:2.10,i:0.17,m:["Fabrikasyon"]},
+{cn:"7309 00",s:"Demir ve Çelik",c:"Depolar, tanklar, fıçılar (>300L)",d:2.10,i:0.17,m:["Fabrikasyon"]},
+{cn:"7310",s:"Demir ve Çelik",c:"Tanklar, fıçılar, kutular (<=300L)",d:2.20,i:0.18,m:["Fabrikasyon"]},
+{cn:"7311 00",s:"Demir ve Çelik",c:"Sıkıştırılmış gaz konteynerleri",d:2.30,i:0.18,m:["Soğuk/sıcak şekillendirme"]},
+{cn:"7318",s:"Demir ve Çelik",c:"Vidalar, civatalar, somunlar, pimler",d:2.40,i:0.19,m:["Bağlantı elemanı üretimi"]},
+{cn:"7326",s:"Demir ve Çelik",c:"Diğer demir-çelik eşya",d:2.20,i:0.18,m:["Çeşitli fabrikasyon"]},
+// ALÜMİNYUM
+{cn:"7601",s:"Alüminyum",c:"İşlenmemiş alüminyum",d:6.40,i:5.20,m:["Bayer+Hall-Heroult","İkincil eritme"]},
+{cn:"7602 00",s:"Alüminyum",c:"Alüminyum döküntü/hurda",d:0.50,i:0.04,m:["Hurda işleme"]},
+{cn:"7603",s:"Alüminyum",c:"Alüminyum tozları ve pulları",d:6.80,i:5.50,m:["Atomizasyon","Öğütme"]},
+{cn:"7604",s:"Alüminyum",c:"Alüminyum çubuk ve profiller",d:7.20,i:5.80,m:["Ekstrüzyon"]},
+{cn:"7605",s:"Alüminyum",c:"Alüminyum teller",d:7.00,i:5.60,m:["Tel çekme"]},
+{cn:"7606",s:"Alüminyum",c:"Alüminyum plaka/levha (>0.2mm)",d:7.10,i:5.70,m:["Haddeleme"]},
+{cn:"7607",s:"Alüminyum",c:"Alüminyum folyo (<=0.2mm)",d:7.30,i:5.90,m:["Haddeleme"]},
+{cn:"7608",s:"Alüminyum",c:"Alüminyum borular",d:7.20,i:5.80,m:["Ekstrüzyon","Çekme"]},
+{cn:"7609 00 00",s:"Alüminyum",c:"Alüminyum boru bağlantı parçaları (dirsek, manşon)",d:7.30,i:5.90,m:["Dövme","Döküm"]},
+{cn:"7610",s:"Alüminyum",c:"Alüminyum yapı malzemeleri",d:7.40,i:6.00,m:["Ekstrüzyon+Fabrikasyon"]},
+{cn:"7611 00 00",s:"Alüminyum",c:"Alüminyum depolar, tanklar (>300L)",d:7.40,i:6.00,m:["Fabrikasyon"]},
+{cn:"7612",s:"Alüminyum",c:"Alüminyum fıçılar, kutular (<=300L)",d:7.50,i:6.10,m:["Derin çekme","Fabrikasyon"]},
+{cn:"7613 00 00",s:"Alüminyum",c:"Alüminyum basınçlı gaz konteynerleri",d:7.50,i:6.10,m:["Soğuk/sıcak şekillendirme"]},
+{cn:"7614",s:"Alüminyum",c:"Alüminyum örgü teller, kablolar",d:7.20,i:5.80,m:["Tel çekme","Büküm"]},
+{cn:"7616",s:"Alüminyum",c:"Diğer alüminyum eşya",d:7.40,i:6.00,m:["Çeşitli"]},
+];
+
+const EX=["Norveç","İzlanda","Lihtenştayn","İsviçre","Almanya","Fransa","İtalya","İspanya","Hollanda","Belçika","Avusturya","Portekiz","Yunanistan","Finlandiya","İsveç","Danimarka","İrlanda","Polonya","Çekya","Romanya","Macaristan","Bulgaristan","Hırvatistan","Slovakya","Slovenya","Litvanya","Letonya","Estonya","Lüksemburg","Malta","Kıbrıs"];
+const SC={"Demir ve Çelik":"#f87171","Alüminyum":"#38bdf8","Çimento":"#fbbf24","Gübre":"#4ade80","Elektrik":"#c084fc","Hidrojen":"#2dd4bf"};
+const SI={"Demir ve Çelik":"⛓","Alüminyum":"◇","Çimento":"▧","Gübre":"❋","Elektrik":"⚡","Hidrojen":"◉"};
+function srch(q){const c=q.replace(/[\s.]/g,"");if(c.length<2)return[];return DB.filter(x=>{const ic=x.cn.replace(/[\s.]/g,"");return ic.startsWith(c)||c.startsWith(ic)||x.c.toLowerCase().includes(q.toLowerCase())||x.s.toLowerCase().includes(q.toLowerCase())});}
+const fmt=n=>n.toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2});
+
+/* ═══════════════════════════════════════════
+   MAIN APP
+   ═══════════════════════════════════════════ */
+function App(){
+  const[pg,setPg]=useState("home");
+  const[st,setSt]=useState(0);
+  const[items,setItems]=useState([]);
+  const[co,setCo]=useState({name:"",vkn:"",decl:"",period:"2026",email:"",desc:"",sector:"",address:""});
+  const[cur,setCur]=useState({cn:"",pick:null,qty:"",ctry:"",actual:false,ad:"",ai:"",pm:""});
+  const[editId,setEditId]=useState(null);
+  const[res,setRes]=useState([]);
+  const[euP,setEuP]=useState("65");
+  const[costMethod,setCostMethod]=useState("quarterly"); // quarterly, weekly, manual
+  const[cbamFactor,setCbamFactor]=useState("97.5"); // 2026=97.5%, 2027=95%, etc.
+  const[dbQ,setDbQ]=useState("");
+  const[dbS,setDbS]=useState("all");
+  const[loading,setLoading]=useState(true);
+  const[saving,setSaving]=useState(false);
+  const[pdfLoading,setPdfLoading]=useState(false);
+  const[toast,setToast]=useState("");
+  const saveTimer=useRef(null);
+
+  // ─── PERSISTENT STORAGE ───
+  useEffect(()=>{
+    try{
+      const raw=localStorage.getItem("cbam-data");
+      if(raw){const d=JSON.parse(raw);if(d.items)setItems(d.items);if(d.co)setCo(p=>({...p,...d.co}));if(d.euP)setEuP(d.euP);if(d.costMethod)setCostMethod(d.costMethod);if(d.cbamFactor)setCbamFactor(d.cbamFactor);}
+    }catch(e){console.log("No saved data yet");}
+    setLoading(false);
+  },[]);
+
+  const saveData=useCallback((newItems,newCo,newEuP)=>{
+    setSaving(true);
+    try{
+      localStorage.setItem("cbam-data",JSON.stringify({items:newItems||items,co:newCo||co,euP:newEuP||euP,costMethod,cbamFactor,savedAt:new Date().toISOString()}));
+      setToast("Veriler kaydedildi");setTimeout(()=>setToast(""),2000);
+    }catch(e){console.error("Save error:",e);}
+    setSaving(false);
+  },[items,co,euP,costMethod,cbamFactor]);
+
+  // Auto-save on changes (debounced)
+  useEffect(()=>{
+    if(loading)return;
+    if(saveTimer.current)clearTimeout(saveTimer.current);
+    saveTimer.current=setTimeout(()=>saveData(items,co,euP),1500);
+    return()=>{if(saveTimer.current)clearTimeout(saveTimer.current);};
+  },[items,co,euP,costMethod,cbamFactor,loading]);
+
+  const clearAllData=()=>{
+    if(!window.confirm("Tüm veriler silinecek. Emin misiniz?"))return;
+    setItems([]);setCo({name:"",vkn:"",decl:"",period:"2026",email:"",desc:"",sector:"",address:""});setEuP("65");setCostMethod("quarterly");setCbamFactor("97.5");
+    try{localStorage.removeItem("cbam-data");}catch(e){}
+    setToast("Tüm veriler temizlendi");setTimeout(()=>setToast(""),2000);
+  };
+
+  // ─── CN SEARCH & ITEMS ───
+  const onCN=v=>{setCur(p=>({...p,cn:v,pick:null}));setRes(srch(v));};
+  const pickCN=x=>{setCur(p=>({...p,cn:x.cn,pick:x,pm:x.m[0]||""}));setRes([]);};
+  const addItem=()=>{
+    if(!cur.pick||!cur.qty)return;
+    const q=parseFloat(cur.qty),dE=cur.actual&&cur.ad?parseFloat(cur.ad):cur.pick.d,iE=cur.actual&&cur.ai?parseFloat(cur.ai):cur.pick.i;
+    const newItem={id:editId||Date.now(),cn:cur.pick.cn,sec:cur.pick.s,cat:cur.pick.c,qty:q,ctry:cur.ctry,dE,iE,tD:q*dE,tI:q*iE,tot:q*(dE+iE),actual:cur.actual,pm:cur.pm,ex:EX.some(c=>c.toLowerCase()===cur.ctry.toLowerCase())};
+    if(editId){
+      setItems(p=>p.map(x=>x.id===editId?newItem:x));
+      setEditId(null);
+    }else{
+      setItems(p=>[...p,newItem]);
+    }
+    setCur({cn:"",pick:null,qty:"",ctry:"",actual:false,ad:"",ai:"",pm:""});
+  };
+  const startEdit=(item)=>{
+    const dbMatch=DB.find(x=>x.cn===item.cn);
+    setCur({cn:item.cn,pick:dbMatch||{cn:item.cn,s:item.sec,c:item.cat,d:item.dE,i:item.iE,m:[item.pm]},qty:String(item.qty),ctry:item.ctry,actual:item.actual,ad:item.actual?String(item.dE):"",ai:item.actual?String(item.iE):"",pm:item.pm});
+    setEditId(item.id);
+    window.scrollTo({top:0,behavior:"smooth"});
+  };
+  const cancelEdit=()=>{
+    setEditId(null);setCur({cn:"",pick:null,qty:"",ctry:"",actual:false,ad:"",ai:"",pm:""});
+  };
+
+  const T=useMemo(()=>{const tD=items.reduce((a,x)=>a+x.tD,0),tI=items.reduce((a,x)=>a+x.tI,0),tE=tD+tI;const factor=(100-parseFloat(cbamFactor||0))/100;const adjE=tE*factor;return{tD,tI,tE,adjE,cost:adjE*(parseFloat(euP)||0),qty:items.reduce((a,x)=>a+x.qty,0),factor};},[items,euP,cbamFactor]);
+  const secS=useMemo(()=>{const m={};items.forEach(x=>{if(!m[x.sec])m[x.sec]={q:0,d:0,i:0,t:0,n:0};m[x.sec].q+=x.qty;m[x.sec].d+=x.tD;m[x.sec].i+=x.tI;m[x.sec].t+=x.tot;m[x.sec].n++;});return m;},[items]);
+  const fDB=useMemo(()=>DB.filter(x=>(dbS==="all"||x.s===dbS)&&(!dbQ||x.cn.includes(dbQ)||x.c.toLowerCase().includes(dbQ.toLowerCase()))),[dbQ,dbS]);
+
+  // ─── PDF GENERATION VIA API ───
+  const generatePDF=async()=>{
+    setPdfLoading(true);
+    try{
+      generateFallbackPDF();
+    }catch(e){
+      console.error("PDF error:",e);
+    }
+    setPdfLoading(false);
+    setTimeout(()=>setToast(""),3000);
+  };
+
+  const generateFallbackPDF=()=>{
+    const secHtml=Object.entries(secS).map(([s,d])=>`<tr><td style="font-weight:bold;color:${SC[s]||'#333'}">${s}</td><td>${d.n}</td><td>${d.q.toLocaleString("tr-TR")} t</td><td>${d.d.toFixed(2)}</td><td>${d.i.toFixed(2)}</td><td style="font-weight:bold">${d.t.toFixed(2)}</td></tr>`).join("");
+    const itemHtml=items.map((x,i)=>`<tr style="background:${i%2?"#f8f9fa":"#fff"}"><td>${i+1}</td><td style="font-family:monospace;color:#e94560">${x.cn}</td><td>${x.cat}</td><td>${x.sec}</td><td>${x.ctry}</td><td>${x.pm}</td><td>${x.qty.toLocaleString("tr-TR")}</td><td>${x.tD.toFixed(2)}</td><td>${x.tI.toFixed(2)}</td><td style="font-weight:bold;color:#d4880f">${x.tot.toFixed(2)}</td><td>EUR ${fmt(x.tot*(parseFloat(euP)||0))}</td><td>${x.actual?"Gercek":"Varsayilan"}</td></tr>`).join("");
+    const freeAlloc=parseFloat(cbamFactor||0);
+    const payPct=(100-freeAlloc).toFixed(1);
+    const rDate=new Date().toLocaleDateString("tr-TR",{day:"2-digit",month:"long",year:"numeric"});
+
+    const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>CBAM Raporu - ${co.name||"Rapor"}</title>
+<style>
+@media print{@page{size:A4;margin:12mm}.page-break{page-break-before:always}}
+body{font-family:Helvetica,Arial,sans-serif;color:#222;max-width:800px;margin:0 auto;padding:20px;font-size:11px;line-height:1.5}
+.cover{text-align:center;padding:80px 30px 60px;min-height:85vh;display:flex;flex-direction:column;justify-content:center;align-items:center}
+.cover .logo{font-size:48px;color:#e94560;margin-bottom:16px;opacity:0.6}
+.cover .reg{font-size:10px;letter-spacing:4px;color:#e94560;text-transform:uppercase;margin-bottom:12px}
+.cover h1{font-size:28px;color:#1a1a2e;margin:0 0 8px}
+.cover .firm{font-size:16px;color:#555;margin:8px 0}
+.cover .meta{font-size:11px;color:#888;margin-top:24px;line-height:1.8}
+.cover .meta strong{color:#555}
+.hdr2{background:#1a1a2e;color:#fff;padding:16px 20px;border-radius:6px;margin:0 0 14px}
+.hdr2 h2{margin:0;font-size:16px;color:#fff}.hdr2 .sub{color:#e94560;font-size:9px;letter-spacing:2px}
+h2{font-size:14px;color:#1a1a2e;margin:20px 0 8px;padding-bottom:4px;border-bottom:2px solid #e94560}
+h3{font-size:12px;color:#1a1a2e;margin:14px 0 6px}
+table{width:100%;border-collapse:collapse;margin-bottom:14px;font-size:10px}
+th{background:#f0f0f0;padding:5px 7px;text-align:left;border-bottom:2px solid #ddd;font-size:9px;text-transform:uppercase}
+td{padding:4px 7px;border-bottom:1px solid #eee}
+.def-table td{padding:6px 10px;vertical-align:top;border-bottom:1px solid #eee}
+.def-table td:first-child{font-weight:bold;color:#1a1a2e;width:160px;white-space:nowrap}
+.info{display:flex;gap:12px;margin-bottom:14px}.info>div{flex:1;background:#f8f9fa;padding:10px;border-radius:5px;border-left:3px solid #e94560}
+.stats{display:flex;gap:8px;margin-bottom:16px}.stats>div{flex:1;text-align:center;padding:12px;border-radius:5px;border:1px solid #eee}
+.stats .val{font-size:18px;font-weight:800}.stats .lbl{font-size:8px;color:#888;text-transform:uppercase;margin-top:3px}
+.formula{background:#f8f9fa;border:1px solid #e0e0e0;border-radius:6px;padding:12px;font-family:monospace;font-size:11px;margin:10px 0;color:#333}
+.footer{margin-top:20px;padding:10px;background:#f8f9fa;border-radius:5px;font-size:9px;color:#888;line-height:1.6}
+</style></head><body>
+
+<!-- SAYFA 1: KAPAK -->
+<div class="cover">
+  <div class="logo">&#x2B21;</div>
+  <div class="reg">AB Yonetmelik (EU) 2023/956</div>
+  <h1>CBAM Emisyon Raporu</h1>
+  <div class="firm">${co.name||"Firma Belirtilmedi"}</div>
+  <div class="meta">
+    <strong>Raporlama Donemi:</strong> ${co.period}<br/>
+    <strong>CBAM Beyanname No:</strong> ${co.decl||"—"}<br/>
+    <strong>Rapor Tarihi:</strong> ${rDate}<br/>
+    <strong>Vergi Kimlik No:</strong> ${co.vkn||"—"}
+  </div>
+  <div style="margin-top:40px;font-size:10px;color:#aaa">Bu rapor CBAM Uyumluluk Platformu tarafindan olusturulmustur.</div>
+</div>
+
+<!-- SAYFA 2: TANIMLAR & KISALTMALAR -->
+<div class="page-break"></div>
+<div class="hdr2"><div class="sub">BOLUM 1</div><h2>Tanimlar ve Kisaltmalar</h2></div>
+<table class="def-table">
+<tr><td>CBAM</td><td>Carbon Border Adjustment Mechanism — AB Karbon Sinir Duzenleme Mekanizmasi. AB'ye ithal edilen karbon yogun mallarin uretiminde olusan sera gazi emisyonlarini fiyatlandiran mekanizma.</td></tr>
+<tr><td>EU ETS</td><td>European Union Emissions Trading System — AB Emisyon Ticaret Sistemi. AB icerisindeki sanayi tesislerinin sera gazi emisyonlari icin tahsisat alim-satim sistemi.</td></tr>
+<tr><td>EUA</td><td>EU Allowance — 1 ton CO2 esdeser emisyon hakkini temsil eden AB tahsisati. CBAM sertifika fiyati EUA muzayede fiyatina baglidir.</td></tr>
+<tr><td>tCO2e</td><td>Ton karbondioksit esdegeri — sera gazi emisyonlarinin olcum birimi. Tum sera gazlari (CO2, CH4, N2O vb.) bu birime donusturulur.</td></tr>
+<tr><td>CN Kodu</td><td>Combined Nomenclature — AB Birlesik Nomenklaturu. 8 haneli gurumk tarife kodu ile mallarin siniflandirilmasi.</td></tr>
+<tr><td>Dogrudan Emisyon</td><td>Kapsam 1 (Scope 1) — uretim surecinde dogrudan ortaya cikan emisyonlar (yakit yakma, kimyasal reaksiyonlar vb.).</td></tr>
+<tr><td>Dolayli Emisyon</td><td>Kapsam 2 (Scope 2) — uretimde kullanilan elektrigin uretimine atfedilen emisyonlar. Aluminyum ve bazi urunlerde dahil edilir.</td></tr>
+<tr><td>JRC Varsayilan Degerleri</td><td>AB Ortak Arastirma Merkezi (Joint Research Centre) tarafindan belirlenen urun bazli referans emisyon faktorleri.</td></tr>
+<tr><td>CBAM Faktoru</td><td>AB ETS kapsamindaki ucretsiz tahsisin kademeli olarak kaldirilmasini yansitan carpan. 2026'da %97.5, 2034'te %0 ucretsiz tahsis.</td></tr>
+<tr><td>De Minimis Esigi</td><td>Yillik 50 ton altindaki CBAM mal ithalatcilari icin muafiyet esigi (elektrik ve hidrojen haric).</td></tr>
+<tr><td>Gecis Donemi</td><td>Ekim 2023 - Aralik 2025: Yalnizca raporlama yukumlulugu, sertifika satin alma zorunlulugu yok.</td></tr>
+<tr><td>Kesin Donem</td><td>1 Ocak 2026'dan itibaren: Sertifika satin alma ve yillik beyanname yukumlulugu basladi.</td></tr>
+</table>
+
+<!-- SAYFA 3: FIRMA TANITIMI -->
+<div class="page-break"></div>
+<div class="hdr2"><div class="sub">BOLUM 2</div><h2>Firma Tanitimi</h2></div>
+<div class="info">
+  <div><strong>Beyanname Sahibi</strong><br/>${co.name||"—"}<br/>VKN: ${co.vkn||"—"}<br/>${co.address||""}</div>
+  <div><strong>Iletisim & Detaylar</strong><br/>Donem: ${co.period}<br/>CBAM No: ${co.decl||"—"}<br/>${co.email||"—"}</div>
+</div>
+${co.sector?`<h3>Faaliyet Alani</h3><p style="color:#555">${co.sector}</p>`:""}
+${co.desc?`<h3>Firma Hakkinda</h3><p style="color:#555;line-height:1.7">${co.desc}</p>`:"<p style='color:#888;font-style:italic'>Firma tanitimi girilmedi.</p>"}
+
+<!-- SAYFA 4: HESAPLAMA YONTEMI -->
+<div class="page-break"></div>
+<div class="hdr2"><div class="sub">BOLUM 3</div><h2>CBAM Maliyet Hesaplama Yontemi</h2></div>
+<h3>Hesaplama Formulu</h3>
+<div class="formula">
+  CBAM Maliyeti = Toplam Gomulu Emisyon x (100% - Ucretsiz Tahsis Orani) x EUA Fiyati<br/><br/>
+  <strong>Bu rapor icin uygulanan degerler:</strong><br/>
+  &bull; Toplam Gomulu Emisyon: ${T.tE.toFixed(2)} tCO2e<br/>
+  &bull; Ucretsiz Tahsis (CBAM Faktoru): %${freeAlloc} &rarr; Odenen kisim: %${payPct}<br/>
+  &bull; Sertifika alinacak emisyon: ${T.adjE.toFixed(2)} tCO2e<br/>
+  &bull; EUA Fiyati: EUR ${euP}/tCO2e (${costMethod==="quarterly"?"2026 ceyreklik ortalama":costMethod==="weekly"?"haftalik ortalama":"manuel giris"})<br/>
+  &bull; <strong>Tahmini CBAM Maliyeti: EUR ${fmt(T.cost)}</strong>
+</div>
+<h3>Aciklarma</h3>
+<p style="color:#555;line-height:1.7">CBAM sertifika fiyati, AB ETS muzayede kapanis fiyatlarina baglidir. 2026 yilinda ceyreklik ortalama, 2027'den itibaren haftalik ortalama kullanilir. Ithalatcilar, gomulu emisyonlarin tamamina degil, ucretsiz tahsis dusuldukten sonraki kismina sertifika satin alir. 2026'da ucretsiz tahsis %97.5 oldugu icin ithalatci emisyonlarin yalnizca %2.5'i icin odeme yapar. Bu oran 2034'e kadar kademeli olarak %100'e cikar. Mensei ulkede ödenmis bir karbon fiyati varsa, belgelenmesi halinde bu tutar dusulur.</p>
+
+<!-- SAYFA 5: SONUCLAR -->
+<div class="page-break"></div>
+<div class="hdr2"><div class="sub">BOLUM 4</div><h2>Hesaplama Sonuclari</h2></div>
+<div class="stats">
+  <div><div class="val">${T.qty.toLocaleString("tr-TR")} t</div><div class="lbl">Toplam Ithalat</div></div>
+  <div><div class="val" style="color:#e94560">${T.tD.toFixed(2)}</div><div class="lbl">Dogrudan (tCO2e)</div></div>
+  <div><div class="val" style="color:#0088cc">${T.tI.toFixed(2)}</div><div class="lbl">Dolayli (tCO2e)</div></div>
+  <div><div class="val" style="color:#d4880f">${T.tE.toFixed(2)}</div><div class="lbl">Toplam (tCO2e)</div></div>
+  <div><div class="val" style="color:#8b5cf6">EUR ${fmt(T.cost)}</div><div class="lbl">CBAM Maliyeti</div></div>
+</div>
+
+<h2>Sektor Ozeti</h2>
+<table><thead><tr><th>Sektor</th><th>Urun Sayisi</th><th>Miktar</th><th>Dogrudan</th><th>Dolayli</th><th>Toplam tCO2e</th></tr></thead><tbody>${secHtml}</tbody></table>
+
+<h2>Kalem Detaylari</h2>
+<table><thead><tr><th>#</th><th>CN</th><th>Urun</th><th>Sektor</th><th>Mense</th><th>Yontem</th><th>Miktar(t)</th><th>Dog.</th><th>Dol.</th><th>Toplam</th><th>Maliyet</th><th>Kaynak</th></tr></thead>
+<tbody>${itemHtml}</tbody>
+<tfoot><tr style="border-top:2px solid #333;font-weight:bold"><td colspan="6" style="text-align:right">TOPLAM</td><td>${T.qty.toLocaleString("tr-TR")}</td><td style="color:#e94560">${T.tD.toFixed(2)}</td><td style="color:#0088cc">${T.tI.toFixed(2)}</td><td style="color:#d4880f">${T.tE.toFixed(2)}</td><td style="color:#8b5cf6">EUR ${fmt(T.cost)}</td><td></td></tr></tfoot></table>
+
+<div style="background:#8b5cf610;border:1px solid #8b5cf630;border-radius:6px;padding:12px;margin-top:14px">
+  <strong style="color:#8b5cf6">Mali Etki Ozeti</strong><br/>
+  EUA Fiyati: EUR ${euP}/tCO2e | Toplam Emisyon: ${T.tE.toFixed(2)} tCO2e | CBAM Faktoru: %${payPct} odeme | Sertifika Emisyonu: ${T.adjE.toFixed(2)} tCO2e<br/>
+  <strong>Tahmini CBAM Sertifika Maliyeti: EUR ${fmt(T.cost)}</strong>
+</div>
+
+<div class="footer">
+  <strong>Yasal Uyari:</strong> Bu rapor bilgilendirme amacidir ve resmi CBAM beyannamesi yerine gecmez. Emisyon varsayilan degerleri AB Komisyonu JRC hesaplamalarina dayanmaktadir. Kesin donemde (2026+) gercek emisyon verileri akredite dogrulayicilar tarafindan onaylanmalidir. CBAM sertifika maliyetleri EU ETS muzayede fiyatlarina gore degisir. Mensei ulkede odenmis karbon fiyati belgelenmesi halinde dusulur. AB Yonetmelik (EU) 2023/956 ve degisiklikleri (EU) 2025/2083 esas alinmistir.
+</div>
+</body></html>`;
+    const w=window.open("","_blank","width=900,height=700");
+    if(w){w.document.write(html);w.document.close();setTimeout(()=>w.print(),800);}
+    setToast("PDF raporu hazir — yazdir penceresinde 'PDF olarak kaydet' secin");
+  };
+
+  const go=(p,s)=>{setPg(p);if(s!==undefined)setSt(s);};
+  const mono="'IBM Plex Mono',monospace";
+  const card={background:"#0c0c14",borderRadius:14,border:"1px solid #16162a",padding:24,marginBottom:16};
+  const inp={width:"100%",padding:"11px 14px",background:"#08080e",border:"1.5px solid #1a1a30",borderRadius:9,color:"#e8e6e3",fontSize:14,fontFamily:"inherit",boxSizing:"border-box"};
+  const lbl={display:"block",fontSize:11,fontWeight:600,color:"#666",marginBottom:5,letterSpacing:0.8,textTransform:"uppercase"};
+  const bp={padding:"12px 28px",border:"none",borderRadius:10,cursor:"pointer",fontSize:13,fontWeight:700,background:"linear-gradient(135deg,#f87171,#dc2626)",color:"#fff",fontFamily:"inherit"};
+  const bg={...bp,background:"transparent",border:"1.5px solid #f8717130",color:"#f87171"};
+
+  const STL=`@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Instrument+Sans:wght@400;500;600;700&display=swap');*{box-sizing:border-box;margin:0;padding:0}body{background:#06060a}input,select{font-family:inherit}input:focus,select:focus{outline:none;border-color:#f87171!important}::-webkit-scrollbar{width:5px}::-webkit-scrollbar-thumb{background:#222;border-radius:3px}@keyframes fu{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}.fu{animation:fu .3s ease both}.hr:hover{background:#0e0e18!important}button{transition:all .12s;font-family:inherit;cursor:pointer}button:hover{filter:brightness(1.1)}button:active{transform:scale(0.97)}@keyframes fadeToast{0%{opacity:0;transform:translateY(10px)}10%{opacity:1;transform:translateY(0)}90%{opacity:1}100%{opacity:0}}`;
+
+  const STEPS=[{n:1,t:"Şirket Bilgileri"},{n:2,t:"Ürün Ekleme"},{n:3,t:"Sonuçlar & Rapor"}];
+
+  if(loading)return(<div style={{fontFamily:"'Instrument Sans',sans-serif",color:"#e8e6e3",minHeight:"100vh",background:"#06060a",display:"flex",alignItems:"center",justifyContent:"center"}}><style>{STL}</style><div style={{textAlign:"center"}}><div style={{fontSize:36,marginBottom:12,animation:"fu .5s ease"}}>⬡</div><div style={{color:"#666"}}>Veriler yükleniyor...</div></div></div>);
+
+  return(
+<div style={{fontFamily:"'Instrument Sans',sans-serif",color:"#e8e6e3",minHeight:"100vh",background:"#06060a"}}>
+<style>{STL}</style>
+<div style={{position:"fixed",top:"-20%",right:"-15%",width:"55vw",height:"55vw",borderRadius:"50%",background:"radial-gradient(circle,#f8717108 0%,transparent 70%)",pointerEvents:"none"}}/>
+
+{/* Toast */}
+{toast&&<div style={{position:"fixed",bottom:24,left:"50%",transform:"translateX(-50%)",background:"#1a1a2e",color:"#4ade80",padding:"10px 20px",borderRadius:10,fontSize:12,fontWeight:600,border:"1px solid #4ade8030",zIndex:100,animation:"fadeToast 2s ease forwards",display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:14}}>✓</span>{toast}</div>}
+
+<div style={{position:"relative",zIndex:1,maxWidth:960,margin:"0 auto",padding:"0 20px"}}>
+{/* HEADER */}
+<header style={{padding:"24px 0 18px",display:"flex",alignItems:"center",justifyContent:"space-between",borderBottom:"1px solid #0e0e18",marginBottom:22}}>
+  <div>
+    <div style={{fontSize:10,letterSpacing:5,color:"#f87171",fontWeight:700}}>EU CBAM</div>
+    <div style={{fontSize:19,fontWeight:700,marginTop:2}}>Karbon Sınır Düzenleme Mekanizması</div>
+  </div>
+  <div style={{display:"flex",gap:5,alignItems:"center"}}>
+    {saving&&<span style={{fontSize:10,color:"#fbbf24",marginRight:6}}>Kaydediliyor...</span>}
+    {[["home","Ana Sayfa"],["wizard","Hesaplama"],["db","CN Kodları"]].map(([id,l])=>(
+      <button key={id} onClick={()=>go(id,0)} style={{padding:"7px 14px",borderRadius:7,border:pg===id?"1.5px solid #f8717140":"1.5px solid #16162a",background:pg===id?"#f8717110":"transparent",color:pg===id?"#f87171":"#666",fontSize:12,fontWeight:600}}>{l}</button>
+    ))}
+  </div>
+</header>
+
+{/* ═══ HOME ═══ */}
+{pg==="home"&&(
+<div className="fu">
+  <div style={{...card,textAlign:"center",padding:"44px 28px",position:"relative",overflow:"hidden"}}>
+    <div style={{position:"absolute",inset:0,background:"radial-gradient(ellipse at top,#f8717108,transparent 60%)"}}/>
+    <div style={{position:"relative"}}>
+      <div style={{fontSize:44,marginBottom:10,opacity:.35}}>⬡</div>
+      <h1 style={{fontSize:26,fontWeight:700,marginBottom:10,lineHeight:1.3}}>CBAM Uyumluluk &<br/>Karbon Hesaplama Platformu</h1>
+      <p style={{fontSize:13,color:"#777",maxWidth:520,margin:"0 auto 22px",lineHeight:1.7}}>Verileriniz otomatik olarak kaydedilir. Hesaplama sonunda PDF rapor oluşturabilirsiniz.</p>
+      <div style={{display:"flex",gap:10,justifyContent:"center"}}>
+        <button style={bp} onClick={()=>go("wizard",0)}>Hesaplamaya Başla →</button>
+        {items.length>0&&<button style={bg} onClick={()=>go("wizard",2)}>Mevcut Rapora Git ({items.length} ürün)</button>}
+      </div>
+    </div>
+  </div>
+
+  {/* Saved data indicator */}
+  {items.length>0&&(
+    <div style={{...card,background:"#4ade8008",border:"1px solid #4ade8018"}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+        <div><span style={{color:"#4ade80",fontWeight:700,fontSize:13}}>✓ Kayıtlı Veriler Mevcut</span><div style={{fontSize:11,color:"#888",marginTop:3}}>{co.name||"Şirket"} — {items.length} ürün — {T.tE.toFixed(1)} tCO2e toplam emisyon</div></div>
+        <button onClick={clearAllData} style={{padding:"6px 14px",borderRadius:7,border:"1px solid #f8717130",background:"transparent",color:"#f87171",fontSize:11,fontWeight:600}}>Verileri Sil</button>
+      </div>
+    </div>
+  )}
+
+  {/* Info cards */}
+  <div style={card}>
+    <h2 style={{fontSize:15,fontWeight:700,marginBottom:14}}><span style={{color:"#38bdf8"}}>▸</span> Hangi Veriler Gerekli?</h2>
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10}}>
+      {[{t:"Ürün Bilgileri",cl:"#f87171",l:["CN/GTİP Kodu (4-8 hane)","İthalat miktarı (ton)","Menşe ülke","Üretim yöntemi"]},{t:"Emisyon Verileri",cl:"#fbbf24",l:["Doğrudan emisyon (tCO2e/t)","Dolaylı emisyon (tCO2e/t)","veya → JRC varsayılan değerleri","Veri kaynağı bildirimi"]},{t:"Şirket Bilgileri",cl:"#38bdf8",l:["Şirket adı ve VKN","CBAM beyanname numarası","Raporlama dönemi","İletişim bilgileri"]}].map((g,i)=>(
+        <div key={i} style={{background:"#08080e",borderRadius:11,padding:14,borderTop:`2px solid ${g.cl}25`}}>
+          <div style={{fontSize:12,fontWeight:700,color:g.cl,marginBottom:8}}>{g.t}</div>
+          {g.l.map((t,j)=><div key={j} style={{fontSize:11,color:"#888",padding:"4px 0",display:"flex",gap:5}}><span style={{color:g.cl,fontSize:7}}>●</span>{t}</div>)}
+        </div>
+      ))}
+    </div>
+  </div>
+
+  <div style={card}>
+    <h2 style={{fontSize:15,fontWeight:700,marginBottom:12}}><span style={{color:"#4ade80"}}>▸</span> CBAM Kapsamındaki 6 Sektör</h2>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8}}>
+      {Object.entries(SC).map(([s,cl])=>(
+        <div key={s} onClick={()=>{setDbS(s);go("db");}} style={{background:`${cl}06`,borderRadius:9,padding:12,border:`1px solid ${cl}12`,cursor:"pointer"}}>
+          <div style={{fontSize:18,marginBottom:3}}>{SI[s]}</div>
+          <div style={{fontSize:12,fontWeight:700,color:cl}}>{s}</div>
+          <div style={{fontSize:10,color:"#555",marginTop:1}}>{DB.filter(x=>x.s===s).length} CN kodu</div>
+        </div>
+      ))}
+    </div>
+  </div>
+</div>
+)}
+
+{/* ═══ WIZARD ═══ */}
+{pg==="wizard"&&(
+<div className="fu">
+  <div style={{display:"flex",gap:3,marginBottom:22}}>
+    {STEPS.map((s,i)=>(
+      <div key={i} style={{flex:1,cursor:"pointer"}} onClick={()=>setSt(i)}>
+        <div style={{height:3,borderRadius:2,marginBottom:5,background:i<=st?"linear-gradient(90deg,#f87171,#dc2626)":"#16162a"}}/>
+        <div style={{display:"flex",alignItems:"center",gap:5}}>
+          <div style={{width:20,height:20,borderRadius:5,fontSize:10,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",background:i<=st?"#f87171":"#16162a",color:i<=st?"#fff":"#444"}}>{s.n}</div>
+          <span style={{fontSize:11,fontWeight:600,color:i<=st?"#e8e6e3":"#444"}}>{s.t}</span>
+        </div>
+      </div>
+    ))}
+  </div>
+
+  {/* STEP 1 */}
+  {st===0&&(
+  <div style={card} className="fu">
+    <h2 style={{fontSize:17,fontWeight:700,marginBottom:4}}>Adım 1: Şirket Bilgileri & Tanıtım</h2>
+    <p style={{fontSize:12,color:"#666",marginBottom:14}}>CBAM raporunun kapak sayfası ve firma tanıtım bölümünde kullanılacak bilgiler</p>
+
+    <div style={{background:"#38bdf806",border:"1px solid #38bdf815",borderRadius:9,padding:12,marginBottom:14}}>
+      <div style={{fontSize:11,fontWeight:600,color:"#38bdf8",marginBottom:4}}>📋 Bu bilgiler raporunuzda şöyle yer alacak:</div>
+      <div style={{fontSize:11,color:"#888",lineHeight:1.6}}>
+        <strong style={{color:"#ccc"}}>Kapak Sayfası:</strong> Rapor başlığı, şirket adı, dönem, tarih | 
+        <strong style={{color:"#ccc"}}> Tanımlar:</strong> CBAM, ETS, tCO2e kısaltmaları | 
+        <strong style={{color:"#ccc"}}> Firma Tanıtımı:</strong> Şirket tanımı, faaliyet alanı, adres
+      </div>
+    </div>
+
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+      <div><label style={lbl}>Şirket Adı *</label><input style={inp} placeholder="ABC Metal Sanayi A.Ş." value={co.name} onChange={e=>setCo(p=>({...p,name:e.target.value}))}/></div>
+      <div><label style={lbl}>Vergi Kimlik No</label><input style={inp} placeholder="1234567890" value={co.vkn} onChange={e=>setCo(p=>({...p,vkn:e.target.value}))}/></div>
+      <div><label style={lbl}>CBAM Beyanname No</label><input style={inp} placeholder="Beyannameci ID" value={co.decl} onChange={e=>setCo(p=>({...p,decl:e.target.value}))}/></div>
+      <div><label style={lbl}>Raporlama Dönemi</label><select style={inp} value={co.period} onChange={e=>setCo(p=>({...p,period:e.target.value}))}>
+        <optgroup label="2025 — Geçiş Dönemi (Tamamlanmış)">
+          <option value="2025">2025 Tam Yıl</option>
+          <option value="2025-Q1">2025 Q1 (Ocak-Mart)</option>
+          <option value="2025-Q2">2025 Q2 (Nisan-Haziran)</option>
+          <option value="2025-Q3">2025 Q3 (Temmuz-Eylül)</option>
+          <option value="2025-Q4">2025 Q4 (Ekim-Aralık)</option>
+        </optgroup>
+        <optgroup label="2024 — Geçiş Dönemi (Tamamlanmış)">
+          <option value="2024">2024 Tam Yıl</option>
+          <option value="2024-Q1">2024 Q1 (Ocak-Mart)</option>
+          <option value="2024-Q2">2024 Q2 (Nisan-Haziran)</option>
+          <option value="2024-Q3">2024 Q3 (Temmuz-Eylül)</option>
+          <option value="2024-Q4">2024 Q4 (Ekim-Aralık)</option>
+        </optgroup>
+        <optgroup label="2023 — Geçiş Dönemi (Tamamlanmış)">
+          <option value="2023-Q4">2023 Q4 (Ekim-Aralık)</option>
+        </optgroup>
+      </select>
+      <div style={{fontSize:9,color:"#555",marginTop:3}}>Şu an Şubat 2026 — 2025 yılı ve önceki dönemler raporlanabilir. 2026 verileri yıl sonunda raporlanır.</div>
+      </div>
+      <div><label style={lbl}>Faaliyet Sektörü</label><input style={inp} placeholder="Demir-Çelik İthalatı, Metal Sanayi..." value={co.sector} onChange={e=>setCo(p=>({...p,sector:e.target.value}))}/></div>
+      <div><label style={lbl}>İletişim (E-posta / Telefon)</label><input style={inp} placeholder="ornek@sirket.com / +90..." value={co.email} onChange={e=>setCo(p=>({...p,email:e.target.value}))}/></div>
+      <div style={{gridColumn:"span 2"}}><label style={lbl}>Şirket Adresi</label><input style={inp} placeholder="Organize Sanayi Bölgesi, No:12, İstanbul" value={co.address} onChange={e=>setCo(p=>({...p,address:e.target.value}))}/></div>
+      <div style={{gridColumn:"span 2"}}><label style={lbl}>Firma Tanıtımı (Rapor için) *</label>
+        <textarea style={{...inp,minHeight:80,resize:"vertical"}} placeholder="Firmanızın faaliyet alanını, AB'ye ithalat yaptığı ürün gruplarını ve CBAM kapsamındaki pozisyonunu kısaca açıklayın. Bu metin raporun 'Firma Tanıtımı' bölümünde yer alacaktır." value={co.desc} onChange={e=>setCo(p=>({...p,desc:e.target.value}))}/>
+      </div>
+    </div>
+    <div style={{display:"flex",justifyContent:"flex-end",marginTop:18}}><button style={bp} onClick={()=>setSt(1)}>Devam → Ürün Ekleme</button></div>
+  </div>
+  )}
+
+  {/* STEP 2 */}
+  {st===1&&(
+  <div className="fu">
+    <div style={card}>
+      <h2 style={{fontSize:17,fontWeight:700,marginBottom:4}}>{editId?"Ürün Düzenleniyor ✏️":"Adım 2: Ürün Bilgilerini Girin"}</h2>
+      <p style={{fontSize:12,color:"#666",marginBottom:14}}>{editId?"Değişiklikleri yapıp 'Güncelle' butonuna tıklayın":"Her ürünü ayrı ekleyin. Veriler otomatik kaydedilir."}</p>
+      {editId&&<div style={{background:"#fbbf2408",border:"1px solid #fbbf2420",borderRadius:8,padding:10,marginBottom:12,display:"flex",justifyContent:"space-between",alignItems:"center"}}><span style={{fontSize:12,color:"#fbbf24",fontWeight:600}}>✏️ Düzenleme modu — değişikliklerinizi yapın</span><button onClick={cancelEdit} style={{padding:"5px 12px",borderRadius:6,border:"1px solid #f8717130",background:"transparent",color:"#f87171",fontSize:11,fontWeight:600}}>İptal</button></div>}
+
+      <div style={{background:"#38bdf806",border:"1px solid #38bdf815",borderRadius:9,padding:12,marginBottom:14}}>
+        <div style={{fontSize:11,fontWeight:600,color:"#38bdf8",marginBottom:4}}>📋 Her ürün için 4 bilgi gerekli:</div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:3,fontSize:11,color:"#888"}}>
+          <div>1. <strong style={{color:"#ccc"}}>CN Kodu</strong> — Gümrük tarife kodu</div>
+          <div>2. <strong style={{color:"#ccc"}}>Miktar</strong> — Ton cinsinden</div>
+          <div>3. <strong style={{color:"#ccc"}}>Menşe Ülke</strong> — Üretim ülkesi</div>
+          <div>4. <strong style={{color:"#ccc"}}>Emisyon</strong> — Gerçek veya varsayılan</div>
+        </div>
+      </div>
+
+      <div style={{marginBottom:12,position:"relative"}}>
+        <label style={lbl}>1. CN / GTİP Kodu veya Ürün Adı *</label>
+        <input style={inp} placeholder="Yazarak arayın: 7208, çelik, alüminyum..." value={cur.cn} onChange={e=>onCN(e.target.value)}/>
+        {res.length>0&&!cur.pick&&(
+          <div style={{position:"absolute",top:"100%",left:0,right:0,zIndex:10,background:"#0c0c14",border:"1px solid #222",borderRadius:9,maxHeight:200,overflow:"auto",marginTop:3}}>
+            {res.map((r,i)=>(
+              <div key={i} className="hr" onClick={()=>pickCN(r)} style={{padding:"9px 12px",cursor:"pointer",borderBottom:"1px solid #111",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                <div><code style={{fontFamily:mono,color:"#f87171",fontSize:12}}>{r.cn}</code><span style={{fontSize:11,color:"#888",marginLeft:8}}>{r.c}</span></div>
+                <span style={{fontSize:9,color:SC[r.s],fontWeight:600,padding:"2px 7px",background:SC[r.s]+"12",borderRadius:4}}>{r.s}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {cur.pick&&(
+        <div style={{background:"#f8717108",border:"1px solid #f8717120",borderRadius:9,padding:12,marginBottom:14}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+            <div><code style={{fontFamily:mono,color:"#f87171",fontSize:14,fontWeight:600}}>{cur.pick.cn}</code><span style={{fontSize:12,color:"#aaa",marginLeft:8}}>{cur.pick.c}</span></div>
+            <span style={{fontSize:9,padding:"2px 8px",borderRadius:14,background:SC[cur.pick.s]+"15",color:SC[cur.pick.s],fontWeight:700}}>{SI[cur.pick.s]} {cur.pick.s}</span>
+          </div>
+          <div style={{display:"flex",gap:14,marginTop:6,fontSize:11,color:"#666"}}>
+            <span>Varsayılan Doğrudan: <strong style={{color:"#f87171"}}>{cur.pick.d}</strong> tCO2e/t</span>
+            <span>Varsayılan Dolaylı: <strong style={{color:"#38bdf8"}}>{cur.pick.i}</strong> tCO2e/t</span>
+          </div>
+        </div>
+      )}
+
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10,marginBottom:12}}>
+        <div><label style={lbl}>2. Miktar (ton) *</label><input style={inp} type="number" placeholder="500" value={cur.qty} onChange={e=>setCur(p=>({...p,qty:e.target.value}))}/></div>
+        <div><label style={lbl}>3. Menşe Ülke *</label><input style={inp} placeholder="Türkiye, Çin..." value={cur.ctry} onChange={e=>setCur(p=>({...p,ctry:e.target.value}))}/>
+          {cur.ctry&&EX.some(c=>c.toLowerCase()===cur.ctry.toLowerCase())&&<div style={{fontSize:10,color:"#4ade80",marginTop:3}}>✓ AB ETS muaf ülke</div>}
+        </div>
+        <div><label style={lbl}>Üretim Yöntemi</label><select style={inp} value={cur.pm} onChange={e=>setCur(p=>({...p,pm:e.target.value}))}>{cur.pick?cur.pick.m.map((m,i)=><option key={i}>{m}</option>):<option>Önce CN kodu seçin</option>}</select></div>
+      </div>
+
+      <div style={{background:"#08080e",borderRadius:9,padding:14,marginBottom:14}}>
+        <label style={{...lbl,marginBottom:8}}>4. Emisyon Verileri</label>
+        <div style={{display:"flex",gap:8,marginBottom:10}}>
+          <button onClick={()=>setCur(p=>({...p,actual:false}))} style={{flex:1,padding:"9px 12px",borderRadius:7,fontSize:11,fontWeight:600,border:!cur.actual?"1.5px solid #f87171":"1.5px solid #16162a",background:!cur.actual?"#f8717110":"transparent",color:!cur.actual?"#f87171":"#666"}}>
+            JRC Varsayılan Değerleri<br/><span style={{fontSize:10,fontWeight:400,color:"#555"}}>AB Komisyonu referans</span>
+          </button>
+          <button onClick={()=>setCur(p=>({...p,actual:true}))} style={{flex:1,padding:"9px 12px",borderRadius:7,fontSize:11,fontWeight:600,border:cur.actual?"1.5px solid #4ade80":"1.5px solid #16162a",background:cur.actual?"#4ade8010":"transparent",color:cur.actual?"#4ade80":"#666"}}>
+            Gerçek Emisyon Verileri<br/><span style={{fontSize:10,fontWeight:400,color:"#555"}}>Üreticiden doğrulanmış</span>
+          </button>
+        </div>
+        {cur.actual&&(
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+            <div><label style={lbl}>Doğrudan Emisyon (tCO2e/t)</label><input style={inp} type="number" step="0.01" value={cur.ad} onChange={e=>setCur(p=>({...p,ad:e.target.value}))}/></div>
+            <div><label style={lbl}>Dolaylı Emisyon (tCO2e/t)</label><input style={inp} type="number" step="0.01" value={cur.ai} onChange={e=>setCur(p=>({...p,ai:e.target.value}))}/></div>
+          </div>
+        )}
+      </div>
+      <button style={{...bp,background:editId?"linear-gradient(135deg,#fbbf24,#d97706)":bp.background}} onClick={addItem}>{editId?"✓ Değişiklikleri Kaydet":"+ Bu Ürünü Listeye Ekle"}</button>
+    </div>
+
+    {items.length>0&&(
+      <div style={card}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+          <h3 style={{fontSize:14,fontWeight:700}}>Eklenen Ürünler ({items.length})</h3>
+          <button style={bp} onClick={()=>setSt(2)}>Sonuçlar & PDF →</button>
+        </div>
+        {items.map(x=>(
+          <div key={x.id} style={{background:editId===x.id?"#fbbf2408":"#08080e",borderRadius:9,padding:12,marginBottom:6,border:editId===x.id?"1px solid #fbbf2430":"1px solid #12121e",display:"flex",alignItems:"center",gap:12}}>
+            <div style={{flex:1}}>
+              <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+                <code style={{fontFamily:mono,color:"#f87171",fontSize:12}}>{x.cn}</code>
+                <span style={{fontSize:9,padding:"2px 6px",borderRadius:3,background:SC[x.sec]+"12",color:SC[x.sec],fontWeight:600}}>{x.sec}</span>
+                <span style={{fontSize:9,padding:"2px 6px",borderRadius:3,background:x.actual?"#4ade8012":"#fbbf2412",color:x.actual?"#4ade80":"#fbbf24"}}>{x.actual?"Gerçek":"Varsayılan"}</span>
+                {editId===x.id&&<span style={{fontSize:9,padding:"2px 6px",borderRadius:3,background:"#fbbf2420",color:"#fbbf24",fontWeight:700}}>Düzenleniyor...</span>}
+              </div>
+              <div style={{fontSize:11,color:"#888",marginTop:3}}>{x.cat} — {x.qty.toLocaleString("tr-TR")} ton — {x.ctry}{x.pm?" — "+x.pm:""}</div>
+            </div>
+            <div style={{textAlign:"right",minWidth:80}}><div style={{fontSize:15,fontWeight:700,color:"#fbbf24"}}>{x.tot.toFixed(1)}</div><div style={{fontSize:9,color:"#555"}}>tCO2e</div></div>
+            <div style={{display:"flex",gap:4}}>
+              <button onClick={()=>startEdit(x)} title="Düzenle" style={{background:"none",border:"1px solid #38bdf820",borderRadius:5,color:"#38bdf8",cursor:"pointer",fontSize:12,padding:"4px 8px",opacity:editId===x.id?0.3:1}}>✎</button>
+              <button onClick={()=>{if(editId===x.id){cancelEdit();}setItems(p=>p.filter(z=>z.id!==x.id));}} title="Sil" style={{background:"none",border:"1px solid #f8717120",borderRadius:5,color:"#f87171",cursor:"pointer",fontSize:12,padding:"4px 8px"}}>✕</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    )}
+    <div style={{display:"flex",justifyContent:"space-between",marginBottom:16}}>
+      <button style={bg} onClick={()=>setSt(0)}>← Şirket Bilgileri</button>
+      {items.length>0&&<button style={bp} onClick={()=>setSt(2)}>Sonuçlar & PDF →</button>}
+    </div>
+  </div>
+  )}
+
+  {/* STEP 3: SONUÇLAR + PDF */}
+  {st===2&&(
+  <div className="fu">
+    {items.length===0?<div style={{...card,textAlign:"center",padding:40}}><div style={{fontSize:32,opacity:.3}}>◈</div><div style={{color:"#666",marginTop:8}}>Henüz ürün eklenmedi</div><button style={{...bp,marginTop:14}} onClick={()=>setSt(1)}>← Ürün Ekle</button></div>:(
+    <>
+      <div style={card}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:16}}>
+          <div><h2 style={{fontSize:17,fontWeight:700}}>Sonuçlar & Rapor</h2><p style={{fontSize:12,color:"#666",marginTop:2}}>Hesaplama sonuçları ve PDF rapor oluşturma</p></div>
+          {/* PDF BUTTON */}
+          <button onClick={generatePDF} disabled={pdfLoading} style={{...bp,background:pdfLoading?"#444":"linear-gradient(135deg,#8b5cf6,#6d28d9)",padding:"12px 24px",display:"flex",alignItems:"center",gap:8}}>
+            {pdfLoading?<><span style={{animation:"fu .5s ease infinite alternate"}}>◌</span> PDF Oluşturuluyor...</>:<>📄 PDF Rapor Oluştur</>}
+          </button>
+        </div>
+
+        {/* COST CALCULATION METHOD */}
+        <div style={{background:"#fbbf2406",border:"1px solid #fbbf2418",borderRadius:10,padding:16,marginBottom:16}}>
+          <div style={{fontSize:13,fontWeight:700,color:"#fbbf24",marginBottom:10}}>💰 CBAM Maliyet Hesaplama Yöntemi</div>
+          <div style={{fontSize:11,color:"#888",lineHeight:1.6,marginBottom:12}}>
+            CBAM sertifika fiyatı, <strong style={{color:"#ccc"}}>AB ETS müzayede kapanış fiyatlarına</strong> bağlıdır. 
+            2026 yılında çeyreklik ortalama, 2027'den itibaren haftalık ortalama kullanılır. 
+            Ayrıca <strong style={{color:"#ccc"}}>CBAM Faktörü</strong> uygulanır: 2026'da ücretsiz tahsis %97.5 olduğundan 
+            ithalatçı sadece emisyonların %2.5'i için sertifika satın alır. Bu oran 2034'e kadar kademeli olarak %100'e çıkar.
+          </div>
+          
+          <div style={{fontSize:11,fontWeight:600,color:"#aaa",marginBottom:8}}>Formül:</div>
+          <div style={{background:"#08080e",borderRadius:8,padding:12,fontFamily:mono,fontSize:12,color:"#fbbf24",marginBottom:12,lineHeight:1.8}}>
+            CBAM Maliyeti = Toplam Emisyon × (100% - Ücretsiz Tahsis Oranı) × EUA Fiyatı<br/>
+            <span style={{color:"#888"}}>Örnek: {T.tE.toFixed(1)} tCO2e × {(100-parseFloat(cbamFactor||0)).toFixed(1)}% × €{euP} = <strong style={{color:"#c084fc"}}>€{fmt(T.cost)}</strong></span>
+          </div>
+
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10}}>
+            <div>
+              <label style={lbl}>Karbon Fiyatı Kaynağı</label>
+              <select style={inp} value={costMethod} onChange={e=>setCostMethod(e.target.value)}>
+                <option value="quarterly">2026 Çeyreklik Ortalama (~€65-72)</option>
+                <option value="weekly">2027+ Haftalık Ortalama</option>
+                <option value="manual">Manuel Giriş</option>
+              </select>
+            </div>
+            <div>
+              <label style={lbl}>EUA Fiyatı (€/tCO2e)</label>
+              <input style={inp} type="number" value={euP} onChange={e=>setEuP(e.target.value)} placeholder="65"/>
+              <div style={{fontSize:9,color:"#555",marginTop:3}}>{costMethod==="quarterly"?"2025 Q3 ort: ~€72":"Güncel piyasa fiyatını girin"}</div>
+            </div>
+            <div>
+              <label style={lbl}>CBAM Faktörü (Ücretsiz Tahsis %)</label>
+              <select style={inp} value={cbamFactor} onChange={e=>setCbamFactor(e.target.value)}>
+                <option value="97.5">2026 → %97.5 ücretsiz (%2.5 ödeme)</option>
+                <option value="95">2027 → %95 ücretsiz (%5 ödeme)</option>
+                <option value="90">2028 → %90 ücretsiz (%10 ödeme)</option>
+                <option value="77.5">2029 → %77.5 ücretsiz (%22.5 ödeme)</option>
+                <option value="51.5">2030 → %51.5 ücretsiz (%48.5 ödeme)</option>
+                <option value="39">2031 → %39 ücretsiz (%61 ödeme)</option>
+                <option value="26.5">2032 → %26.5 ücretsiz (%73.5 ödeme)</option>
+                <option value="14">2033 → %14 ücretsiz (%86 ödeme)</option>
+                <option value="0">2034 → %0 ücretsiz (%100 ödeme)</option>
+              </select>
+              <div style={{fontSize:9,color:"#555",marginTop:3}}>Ödenen kısım: {(100-parseFloat(cbamFactor||0)).toFixed(1)}%</div>
+            </div>
+          </div>
+        </div>
+
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:8}}>
+          {[[fmt(T.qty)+" t","Toplam İthalat","#e8e6e3"],[T.tD.toFixed(1)+" tCO2e","Doğrudan Emisyon","#f87171"],[T.tI.toFixed(1)+" tCO2e","Dolaylı Emisyon","#38bdf8"],[T.tE.toFixed(1)+" tCO2e","Toplam Emisyon","#fbbf24"]].map(([v,l,cl],i)=>(
+            <div key={i} style={{background:"#08080e",borderRadius:9,padding:14,borderTop:`2px solid ${cl}25`}}>
+              <div style={{fontSize:20,fontWeight:800,color:cl,fontFamily:mono}}>{v}</div>
+              <div style={{fontSize:9,color:"#555",marginTop:3,textTransform:"uppercase",letterSpacing:.5}}>{l}</div>
+            </div>
+          ))}
+        </div>
+
+        <div style={{marginTop:10,background:"linear-gradient(135deg,#c084fc08,#c084fc12)",border:"1px solid #c084fc20",borderRadius:11,padding:18,textAlign:"center"}}>
+          <div style={{fontSize:10,color:"#c084fc",textTransform:"uppercase",letterSpacing:1,marginBottom:5}}>Tahmini CBAM Sertifika Maliyeti</div>
+          <div style={{fontSize:32,fontWeight:800,color:"#c084fc",fontFamily:mono}}>€{fmt(T.cost)}</div>
+          <div style={{fontSize:11,color:"#666",marginTop:4}}>{T.tE.toFixed(1)} tCO2e × {(100-parseFloat(cbamFactor||0)).toFixed(1)}% × €{euP}/tCO2e</div>
+          <div style={{fontSize:10,color:"#555",marginTop:2}}>Sertifika alınacak emisyon: {T.adjE.toFixed(2)} tCO2e (ücretsiz tahsis düşüldükten sonra)</div>
+        </div>
+      </div>
+
+      {/* Sector bars */}
+      <div style={card}>
+        <h3 style={{fontSize:14,fontWeight:700,marginBottom:12}}>Sektör Bazlı Dağılım</h3>
+        {Object.entries(secS).map(([s,d])=>{const p=T.tE>0?(d.t/T.tE*100):0;const cl=SC[s];return(
+          <div key={s} style={{marginBottom:12}}>
+            <div style={{display:"flex",justifyContent:"space-between",marginBottom:3}}>
+              <span style={{fontSize:12,fontWeight:600,color:cl}}>{SI[s]} {s}</span>
+              <span style={{fontSize:11,color:"#666"}}>{d.t.toFixed(1)} tCO2e · {d.n} ürün</span>
+            </div>
+            <div style={{height:8,background:"#0a0a12",borderRadius:4,overflow:"hidden"}}>
+              <div style={{height:"100%",width:`${p}%`,background:`linear-gradient(90deg,${cl},${cl}60)`,borderRadius:4,transition:"width .5s"}}/>
+            </div>
+          </div>
+        );})}
+      </div>
+
+      {/* Items table */}
+      <div style={card}>
+        <h3 style={{fontSize:14,fontWeight:700,marginBottom:12}}>Ürün Detay Tablosu</h3>
+        <div style={{overflowX:"auto"}}>
+          <table style={{width:"100%",borderCollapse:"collapse",fontSize:11}}>
+            <thead><tr>{["CN Kodu","Ürün","Menşe","Miktar(t)","Doğrudan","Dolaylı","Toplam","Maliyet(€)","Kaynak"].map(h=><th key={h} style={{textAlign:"left",padding:"7px 8px",borderBottom:"1px solid #16162a",color:"#555",fontSize:9,fontWeight:700,textTransform:"uppercase"}}>{h}</th>)}</tr></thead>
+            <tbody>{items.map(x=>(
+              <tr key={x.id} className="hr">
+                <td style={{padding:"7px 8px",borderBottom:"1px solid #0c0c14"}}><code style={{fontFamily:mono,color:"#f87171",fontSize:10}}>{x.cn}</code></td>
+                <td style={{padding:"7px 8px",borderBottom:"1px solid #0c0c14"}}>{x.cat}</td>
+                <td style={{padding:"7px 8px",borderBottom:"1px solid #0c0c14"}}>{x.ctry}</td>
+                <td style={{padding:"7px 8px",borderBottom:"1px solid #0c0c14",fontFamily:mono}}>{x.qty.toLocaleString("tr-TR")}</td>
+                <td style={{padding:"7px 8px",borderBottom:"1px solid #0c0c14",fontFamily:mono,color:"#f87171"}}>{x.tD.toFixed(2)}</td>
+                <td style={{padding:"7px 8px",borderBottom:"1px solid #0c0c14",fontFamily:mono,color:"#38bdf8"}}>{x.tI.toFixed(2)}</td>
+                <td style={{padding:"7px 8px",borderBottom:"1px solid #0c0c14",fontFamily:mono,fontWeight:700,color:"#fbbf24"}}>{x.tot.toFixed(2)}</td>
+                <td style={{padding:"7px 8px",borderBottom:"1px solid #0c0c14",fontFamily:mono,color:"#c084fc"}}>€{fmt(x.tot*(parseFloat(euP)||0))}</td>
+                <td style={{padding:"7px 8px",borderBottom:"1px solid #0c0c14"}}><span style={{fontSize:9,padding:"1px 5px",borderRadius:3,background:x.actual?"#4ade8012":"#fbbf2412",color:x.actual?"#4ade80":"#fbbf24"}}>{x.actual?"Gerçek":"Vars."}</span></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* PDF button bottom */}
+      <div style={{...card,textAlign:"center",background:"#8b5cf608",border:"1px solid #8b5cf618"}}>
+        <div style={{fontSize:13,fontWeight:700,color:"#8b5cf6",marginBottom:6}}>📄 PDF Rapor</div>
+        <p style={{fontSize:12,color:"#888",marginBottom:14,lineHeight:1.6}}>Tüm hesaplama sonuçlarını, sektör dağılımını ve ürün detaylarını içeren profesyonel PDF raporu oluşturun. Açılan pencerede "PDF olarak kaydet" seçeneğini kullanarak bilgisayarınıza indirebilirsiniz.</p>
+        <button onClick={generatePDF} disabled={pdfLoading} style={{...bp,background:pdfLoading?"#444":"linear-gradient(135deg,#8b5cf6,#6d28d9)",padding:"14px 32px",fontSize:14}}>
+          {pdfLoading?"PDF Hazırlanıyor...":"📄 PDF Rapor Oluştur ve İndir"}
+        </button>
+      </div>
+
+      <div style={{display:"flex",justifyContent:"space-between",marginBottom:16,marginTop:4}}>
+        <button style={bg} onClick={()=>setSt(1)}>← Ürün Düzenle</button>
+        <button style={{...bp,background:"#16162a",color:"#aaa"}} onClick={()=>setSt(1)}>+ Yeni Ürün Ekle</button>
+      </div>
+    </>)}
+  </div>
+  )}
+</div>
+)}
+
+{/* ═══ CN DB ═══ */}
+{pg==="db"&&(
+<div className="fu">
+  <div style={card}>
+    <h2 style={{fontSize:17,fontWeight:700,marginBottom:12}}>CBAM CN Kod Veritabanı</h2>
+    <div style={{display:"flex",gap:8,marginBottom:10}}>
+      <input style={{...inp,flex:2}} placeholder="CN kodu veya ürün ara..." value={dbQ} onChange={e=>setDbQ(e.target.value)}/>
+      <select style={{...inp,flex:1}} value={dbS} onChange={e=>setDbS(e.target.value)}><option value="all">Tüm Sektörler</option>{Object.keys(SC).map(s=><option key={s} value={s}>{s}</option>)}</select>
+    </div>
+    <div style={{fontSize:11,color:"#555"}}>{fDB.length} / {DB.length} kayıt · Satıra tıklayarak hesaplamaya ekleyebilirsiniz</div>
+  </div>
+  <div style={{...card,maxHeight:460,overflow:"auto"}}>
+    <table style={{width:"100%",borderCollapse:"collapse",fontSize:11}}>
+      <thead style={{position:"sticky",top:0,background:"#0c0c14"}}><tr>{["CN Kodu","Sektör","Ürün","Doğrudan","Dolaylı","Toplam"].map(h=><th key={h} style={{textAlign:"left",padding:"7px 8px",borderBottom:"1px solid #16162a",color:"#555",fontSize:9,fontWeight:700,textTransform:"uppercase"}}>{h}</th>)}</tr></thead>
+      <tbody>{fDB.map((x,i)=>(
+        <tr key={i} className="hr" style={{cursor:"pointer"}} onClick={()=>{setCur(p=>({...p,cn:x.cn,pick:x,pm:x.m[0]||""}));setRes([]);go("wizard",1);}}>
+          <td style={{padding:"7px 8px",borderBottom:"1px solid #0a0a12"}}><code style={{fontFamily:mono,color:"#f87171",fontSize:11}}>{x.cn}</code></td>
+          <td style={{padding:"7px 8px",borderBottom:"1px solid #0a0a12"}}><span style={{fontSize:9,padding:"2px 6px",borderRadius:3,background:SC[x.s]+"12",color:SC[x.s],fontWeight:600}}>{x.s}</span></td>
+          <td style={{padding:"7px 8px",borderBottom:"1px solid #0a0a12"}}>{x.c}</td>
+          <td style={{padding:"7px 8px",borderBottom:"1px solid #0a0a12",fontFamily:mono}}>{x.d}</td>
+          <td style={{padding:"7px 8px",borderBottom:"1px solid #0a0a12",fontFamily:mono}}>{x.i}</td>
+          <td style={{padding:"7px 8px",borderBottom:"1px solid #0a0a12",fontFamily:mono,fontWeight:700,color:"#fbbf24"}}>{(x.d+x.i).toFixed(2)}</td>
+        </tr>
+      ))}</tbody>
+    </table>
+  </div>
+</div>
+)}
+
+<div style={{height:30}}/>
+</div>
+</div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));
+</script>
+</body>
+</html>
